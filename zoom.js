@@ -1,22 +1,11 @@
-(function () {
-  try {
-    const targetWidth = 328;
+function enablePopupZoom() {
+    const baseWidth = document.body.offsetWidth;
 
-    function applyScale() {
-      const currentWidth = window.innerWidth;
-      const scale = currentWidth / targetWidth;
-
-      document.body.style.transform = `scale(${scale})`;
-      document.body.style.transformOrigin = "top left";
-
-      document.body.style.width = `${targetWidth}px`;
+    function resize() {
+        const width = document.documentElement.clientWidth;
+        document.body.style.zoom = width <= 480 ? width / baseWidth : 1;
     }
 
-    document.addEventListener("DOMContentLoaded", applyScale);
-
-    window.addEventListener("resize", applyScale);
-
-  } catch (err) {
-    console.error("[Zoom] ❌ Ошибка:", err);
-  }
-})();
+    resize();
+    window.addEventListener('resize', resize);
+}

@@ -211,13 +211,25 @@ class PDFReference extends PDFAbstractReference {
     }
     return this.finalize();
   }
+  async prepareCompression(deflate) {
+    if (!this.compress || !this.buffer.length) return;
+    const data = this.buffer.length === 1 ? this.buffer[0] : Buffer.concat(this.buffer);
+    this.buffer = [data];
+    const compressed = await deflate(data);
+    if (compressed) {
+      this.buffer = [Buffer.from(compressed.buffer, compressed.byteOffset, compressed.byteLength)];
+      // write() already set FlateDecode, and finalize() still writes the PDF object.
+      this.compress = false;
+    }
+  }
   finalize() {
     this.offset = this.document._offset;
     const encryptFn = this.document._security ? this.document._security.getEncryptFn(this.id, this.gen) : null;
     if (this.buffer.length) {
       this.buffer = Buffer.concat(this.buffer);
       if (this.compress) {
-        this.buffer = zlib.deflateSync(this.buffer);
+        const compressed = this.document.options.deflate?.(this.buffer);
+        this.buffer = compressed ? Buffer.from(compressed.buffer, compressed.byteOffset, compressed.byteLength) : zlib.deflateSync(this.buffer);
       }
       if (encryptFn) {
         this.buffer = encryptFn(this.buffer);

@@ -1,0 +1,124 @@
+#znanium-app-reader-link {
+  position: relative;
+  left: var(--znanium-control-offset, 0px);
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 41px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #075fc2;
+  cursor: pointer;
+}
+
+#znanium-app-reader-link:hover {
+  background: #084c92;
+}
+
+#znanium-app-reader-link span {
+  display: grid;
+  place-items: end center;
+  width: 19px;
+  height: 22px;
+  padding-bottom: 3px;
+  box-sizing: border-box;
+  clip-path: polygon(0 0, 68% 0, 100% 28%, 100% 100%, 0 100%);
+  border-radius: 2px;
+  background: #fff;
+  color: #0752a4;
+  font: 800 8px/1 system-ui, sans-serif;
+  letter-spacing: -.3px;
+}
+
+#znanium-app-guide {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(390px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 22px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  color: #172432;
+  box-shadow: 0 14px 44px #16314f33;
+  font: 400 14px/1.5 system-ui, sans-serif;
+  overscroll-behavior: contain;
+}
+
+html:has(#znanium-app-guide[open]),
+html:has(#znanium-app-guide[open]) body {
+  overflow: hidden !important;
+}
+
+#znanium-app-guide::backdrop {
+  background: #13223488;
+}
+
+#znanium-app-guide h2 {
+  margin: 0 0 12px;
+  font: 700 20px/1.25 system-ui, sans-serif;
+}
+
+#znanium-app-guide-title:focus {
+  outline: none;
+}
+
+#znanium-app-guide ol {
+  margin: 0 0 18px;
+  padding-inline-start: 20px;
+}
+
+#znanium-app-guide h2,
+#znanium-app-guide ol,
+#znanium-app-guide ol * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
+#znanium-app-guide ol a {
+  color: #075fc2;
+  text-decoration: underline;
+}
+
+#znanium-app-guide li + li {
+  margin-top: 6px;
+}
+
+.znanium-app-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.znanium-app-guide-actions form {
+  margin: 0;
+}
+
+.znanium-app-guide-actions button,
+.znanium-app-guide-actions a {
+  display: inline-block;
+  padding: 8px 12px;
+  border: 1px solid #d5e0eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #172432;
+  font: 600 14px/1.35 system-ui, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.znanium-app-guide-actions a {
+  border-color: #075fc2;
+  background: #075fc2;
+  color: #fff;
+}

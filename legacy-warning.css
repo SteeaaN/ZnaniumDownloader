@@ -1,0 +1,98 @@
+.classic-download-link {
+  display: block;
+  margin: 12px auto 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--link, var(--button-bg, #075fc2));
+  font: inherit;
+  font-size: .875em;
+  text-align: center;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.classic-download-warning {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.classic-download-warning :is(ul, li, p, a) {
+  font: inherit;
+}
+
+.classic-download-warning h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  text-align: center;
+}
+
+.classic-download-warning h2:focus {
+  outline: none;
+}
+
+.classic-download-warning ul {
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+}
+
+.classic-download-warning li + li {
+  margin-top: 6px;
+}
+
+.classic-download-warning p {
+  margin: 10px 0;
+}
+
+.classic-download-support h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.classic-download-support p {
+  margin-top: 4px;
+}
+
+.classic-download-support a {
+  color: var(--link, #075fc2);
+}
+
+.dark-theme .classic-download-support a {
+  color: #88bdff;
+}
+
+.classic-download-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.classic-download-actions button {
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.classic-download-actions .classic-download-back {
+  background: var(--button, var(--button-bg, #075fc2));
+  color: #fff;
+}
+
+.classic-download-actions .classic-download-proceed {
+  background: var(--input-border, var(--page, #eef2f6));
+  color: inherit;
+}
+
+.classic-download-actions button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.classic-download-link[hidden],
+.classic-download-warning[hidden],
+.classic-download-warning [hidden] {
+  display: none !important;
+}

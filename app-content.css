@@ -1,0 +1,42 @@
+.app__book__actions > .znanium-pdf-download {
+  width: auto;
+  min-width: max-content;
+  padding-inline: .65em;
+  color: inherit;
+  white-space: nowrap;
+  font: inherit;
+  font-size: .875em;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .app__book__actions:has(> .znanium-pdf-download) { flex-wrap: wrap; }
+}
+
+.app__reader__topbar__actions:has(> .znanium-pdf-download) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.app__reader__topbar__actions > .znanium-pdf-download {
+  flex: 1 1 min-content;
+  justify-content: center;
+  width: auto;
+  min-width: min-content;
+  max-width: max-content;
+  padding-inline: 8px;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+@media (max-width: 480px) {
+  .app__reader__topbar__actions > .znanium-pdf-download {
+    padding-inline: 2px;
+    font-size: .75rem;
+  }
+}

@@ -371,17 +371,18 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
         return this.attributes[attr] != null ? this.attributes[attr] : null;
       };
       SvgNode.prototype.getElementById = function(id) {
-        let result = null;
-        (function recursive(node) {
-          if (result) {return;}
-          if (node.nodeType === 1) {
-            if (node.id === id) {result = node;}
-            for (let i = 0; i < node.childNodes.length; i++) {
-              recursive(node.childNodes[i]);
+        if (!this.elementsById) {
+          let index = this.elementsById = new Map();
+          (function recursive(node) {
+            if (node.nodeType === 1) {
+              if (!index.has(node.id)) {index.set(node.id, node);}
+              for (let i = 0; i < node.childNodes.length; i++) {
+                recursive(node.childNodes[i]);
+              }
             }
-          }
-        })(this);
-        return result;
+          })(this);
+        }
+        return this.elementsById.get(id) || null;
       };
       SvgNode.prototype.getElementsByTagName = function(tag) {
         let result = [];
@@ -398,6 +399,13 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
       let parser = new StringParser(xml.trim()), result, child, error = false; 
       let recursive = function() {
         let temp, child;
+        if (compiledPaths && (temp = parser.match(/^<use\s+data-text="([^"]*)"\s+xlink:href="([^"]*)"\s+transform="([^"]*)"\s*\/>/, true))) {
+          let node = new SvgNode('use', 1, null, error);
+          node.attributes['data-text'] = decodeEntities(temp[1]);
+          node.attributes['xlink:href'] = decodeEntities(temp[2]);
+          node.attributes.transform = decodeEntities(temp[3]);
+          return node;
+        }
         if (temp = parser.match(/^<([\w:.-]+)\s*/, true)) { // Opening tag
           let node = new SvgNode(temp[1], 1, null, error);
           while (temp = parser.match(/^([\w:.-]+)(?:\s*=\s*"([^"]*)"|\s*=\s*'([^']*)')?\s*/, true)) { // Attribute
@@ -461,6 +469,7 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
       return result;
     };
     function decodeEntities(str) {
+      if (!str.includes('&')) {return str;}
       return(str.replace(/&(?:#([0-9]+)|#[xX]([0-9A-Fa-f]+)|([0-9A-Za-z]+));/g, function(mt, m0, m1, m2) {
         if (m0) {return String.fromCharCode(parseInt(m0, 10));}
         else if (m1) {return String.fromCharCode(parseInt(m1, 16));}
@@ -1529,6 +1538,135 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
       };
     };
 
+    function compileSVGPath(data) {
+      if (!compiledPaths.has(data)) {compiledPaths.set(data, options.compilePath(data));}
+      return compiledPaths.get(data);
+    }
+
+    function pathUseForm(path, paint) {
+      let forms = doc._svgPathForms || (doc._svgPathForms = new Map()), key = paint + '\n' + path,
+          form = forms.get(key);
+      if (form) {return form;}
+      if (forms.size >= 2048 || path.length > 16 * 1024) {return null;}
+
+      // Bézier curves lie inside the bounds of their control points.
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let [,px,py] of path.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)) {
+        let x = Number(px), y = Number(py);
+        minX = Math.min(minX, x); minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      }
+      if (!Number.isFinite(minX)) {return null;}
+      let ref = doc.ref({
+        Type: 'XObject',
+        Subtype: 'Form',
+        FormType: 1,
+        BBox: [minX - 1, minY - 1, maxX + 1, maxY + 1],
+        Resources: {}
+      });
+      ref.end(path + '\n' + paint);
+      form = {name: 'SVGPath' + (forms.size + 1), ref};
+      forms.set(key, form);
+      return form;
+    }
+
+    function simplePathUse(child, paths, glyphs) {
+      if (child.nodeName !== 'use') {return null;}
+      let attr = child.attributes, href = attr.href || attr['xlink:href'];
+      if (!href || !/^#[\w:.-]+$/.test(href) || (attr.href && attr['xlink:href'])) {return null;}
+      for (let name in attr) {
+        if (name !== 'href' && name !== 'xlink:href' && name !== 'transform' && !name.startsWith('data-')) {return null;}
+      }
+      if (!paths.has(href)) {
+        let node = svg.getElementById(href.slice(1)), glyph = null;
+        if (node && !node.error && node.nodeName === 'path' && node.parentNode?.nodeName === 'defs' && node.attributes.d &&
+            Object.keys(node.attributes).every(name => name === 'id' || name === 'd')) {
+          let path = compileSVGPath(node.attributes.d);
+          if (path != null) {
+            glyph = glyphs.get(path);
+            if (!glyph) {
+              glyph = {path, count: 0};
+              glyphs.set(path, glyph);
+            }
+          }
+        }
+        paths.set(href, glyph);
+      }
+      let glyph = paths.get(href), matrix = '';
+      if (!glyph) {return null;}
+      if (attr.transform) {
+        let match = pathUseMatrix.exec(attr.transform.trim());
+        if (!match) {return null;}
+        let values = match.slice(1).map(Number);
+        if (!values.every(value => Math.abs(value) < 1e21)) {return null;}
+        matrix = values.map(validateNumber).join(' ') + ' cm\n';
+      }
+      glyph.count++;
+      return {glyph, matrix};
+    }
+
+    function drawSVGChild(child, isClip, isMask) {
+      if (child.get('display') !== 'none' && typeof child.drawInDocument === 'function') {
+        child.drawInDocument(isClip, isMask);
+      }
+    }
+
+    function drawPathUses(obj, container) {
+      // Repeated glyph outlines can share the containing element's paint.
+      if ((obj.nodeName !== 'svg' && obj.nodeName !== 'g') || useCSS || styleRules.length || colorCallback ||
+          !Array.isArray(obj.childNodes) || !obj.childNodes.some(child => child.nodeName === 'use') ||
+          container.get('visibility') !== 'visible' || container.get('stroke') !== 'none' ||
+          container.get('vector-effect') !== 'none' || container.get('marker-start') !== 'none' ||
+          container.get('marker-mid') !== 'none' || container.get('marker-end') !== 'none') {return false;}
+      let fill = container.get('fill'), opacity = container.get('fill-opacity');
+      if (!Array.isArray(fill) || !opacity) {return false;}
+
+      let paths = new Map(), glyphs = new Map(), children = [];
+      for (let child of obj.childNodes) {
+        if (child.error || container.allowedChildren.indexOf(child.nodeName) === -1) {continue;}
+        children.push(simplePathUse(child, paths, glyphs) || {child});
+      }
+      if (!glyphs.size) {return false;}
+      let paint = container.get('fill-rule') === 'evenodd' ? 'f*' : 'f',
+          commands = '', active = false;
+      for (let glyph of glyphs.values()) {
+        let form = glyph.path && glyph.count > 1 && pathUseForm(glyph.path, paint);
+        if (form) {
+          doc.page.xobjects[form.name] = form.ref;
+          glyph.operator = '/' + form.name + ' Do';
+        } else {
+          glyph.operator = glyph.path + '\n' + paint;
+        }
+      }
+      function finishRun() {
+        if (active) {
+          if (commands) {doc.addContent(commands);}
+          doc.restore();
+          commands = '';
+          active = false;
+        }
+      }
+      for (let {child, glyph, matrix} of children) {
+        if (child) {
+          finishRun();
+          drawSVGChild(createSVGElement(child, container), false, false);
+        } else if (glyph.path) {
+          if (!active) {
+            doc.save();
+            docFillColor(opacityToColor(fill, opacity, false));
+            active = true;
+          }
+          commands += 'q\n' + matrix + glyph.operator + '\nQ\n';
+          if (commands.length >= 256 * 1024) {
+            doc.addContent(commands);
+            commands = '';
+          }
+        }
+      }
+      finishRun();
+      return true;
+    }
+
     var SvgElemHasChildren = function(obj, inherits) {
       SvgElemStylable.call(this, obj, inherits);
       this.allowedChildren = ['use', 'g', 'a', 'svg', 'image', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text'];
@@ -1549,13 +1687,10 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
         return shape;
       };
       this.drawChildren = function(isClip, isMask) {
+        if (compiledPaths && !isClip && !isMask && drawPathUses(obj, this)) {return;}
         let children = this.getChildren();
         for (let i = 0; i < children.length; i++) {
-          if (children[i].get('display') !== 'none') {
-            if (typeof children[i].drawInDocument === 'function') {
-              children[i].drawInDocument(isClip, isMask);
-            }
-          }
+          drawSVGChild(children[i], isClip, isMask);
         }
       };
     };
@@ -1956,7 +2091,9 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
         return this.get('transform');
       };
       this.drawInDocument = function(isClip, isMask) {
-        if (this.get('visibility') === 'hidden' || !this.shape) {return;}
+        if (this.get('visibility') === 'hidden') {return;}
+        let compiled = !isClip && this.getCompiledPath ? this.getCompiledPath() : null;
+        if (compiled == null && !this.shape) {return;}
         doc.save();
         if (this.get('vector-effect') === 'non-scaling-stroke') {
           this.shape.transform(this.getTransformation());
@@ -1970,8 +2107,7 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
           if (masked) {
             group = docBeginGroup(getPageBBox());
           }
-          let subPaths = this.shape.getSubPaths(),
-              fill = this.getFill(isClip, isMask),
+          let fill = this.getFill(isClip, isMask),
               stroke = this.getStroke(isClip, isMask),
               lineWidth = this.get('stroke-width'),
               lineCap = this.get('stroke-linecap');
@@ -1981,6 +2117,9 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
           }
           
           if (fill || stroke) {
+            // A round or square cap can paint a degenerate subpath.
+            if (stroke && lineCap !== 'butt') {compiled = null;}
+            let subPaths = compiled == null ? this.shape.getSubPaths() : [];
             if (fill) {
               docFillColor(fill);
             }
@@ -2017,9 +2156,13 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
                  .lineCap(lineCap);
               docApplyDash(dashArray, dashOffset);
             }
-            for (let j = 0; j < subPaths.length; j++) {
-              if (subPaths[j].totalLength > 0) {
-                subPaths[j].insertInDocument();
+            if (compiled != null) {
+              if (compiled) {doc.addContent(compiled);}
+            } else {
+              for (let j = 0; j < subPaths.length; j++) {
+                if (subPaths[j].totalLength > 0) {
+                  subPaths[j].insertInDocument();
+                }
               }
             }
             if (fill && stroke) {
@@ -2156,7 +2299,21 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
 
     var SvgElemPath = function(obj, inherits) {
       SvgElemBasicShape.call(this, obj, inherits);
-      this.shape = new SvgShape().path(this.attr('d'));
+      let data = this.attr('d'), shape;
+      if (compiledPaths) {
+        // Markers, bounds, textPath and non-scaling strokes still use SvgShape.
+        Object.defineProperty(this, 'shape', {
+          get: function() {
+            return shape || (shape = new SvgShape().path(data));
+          }
+        });
+        this.getCompiledPath = function() {
+          if (!data || this.pathLength !== undefined || this.get('vector-effect') !== 'none') {return null;}
+          return compileSVGPath(data);
+        };
+      } else {
+        this.shape = new SvgShape().path(data);
+      }
       let pathLength = this.getLength('pathLength', this.getViewport());
       this.pathLength = pathLength > 0 ? pathLength : undefined;
       this.dashScale = (this.pathLength !== undefined ? this.shape.totalLength / this.pathLength : 1);
@@ -2625,6 +2782,11 @@ var SVGtoPDF = function(doc, svg, x, y, options) {
         imageCallback = options.imageCallback,
         colorCallback = options.colorCallback,
         documentCallback = options.documentCallback,
+        compiledPaths = typeof options.compilePath === 'function' ? new Map() : null,
+        pathUseMatrix = compiledPaths && new RegExp(
+          '^matrix\\s*\\(\\s*' + Array(6).fill('([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)')
+            .join('(?:\\s*,\\s*|\\s+)') + '\\s*\\)$'
+        ),
         precision = Math.ceil(Math.max(1, options.precision)) || 3,
         groupStack = [],
         documentCache = {},
