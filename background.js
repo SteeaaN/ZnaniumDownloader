@@ -1,6 +1,17 @@
 const DOWNLOAD_PENDING_TIMEOUT = 2000;
 let currentDownload = null;
 let pendingDownloadTimer = null;
+const downloadStorage = chrome.storage.session;
+const downloadStateReady = downloadStorage?.get("activeDownload").then(({ activeDownload }) => {
+    currentDownload = activeDownload ?? null;
+}).catch(error => console.error("[ZnaniumDownloader] Не удалось восстановить загрузку", error));
+
+function saveDownloadState() {
+    const operation = currentDownload
+        ? downloadStorage?.set({ activeDownload: currentDownload })
+        : downloadStorage?.remove("activeDownload");
+    return operation?.catch(error => console.error("[ZnaniumDownloader] Не удалось сохранить состояние загрузки", error));
+}
 
 function resetDownloadState(lockTabId) {
     if (!currentDownload) return;
@@ -21,6 +32,7 @@ function resetDownloadState(lockTabId) {
     }
 
     currentDownload = null;
+    return saveDownloadState();
 }
 
 async function requestWakeLock() {
@@ -40,34 +52,34 @@ async function releaseWakeLock() {
     }
 }
 
-chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
+async function handleDownloadMessage(request, sender) {
+    await downloadStateReady;
+    const tabId = sender.tab?.id;
+    const ownsDownload = typeof tabId === "number" && currentDownload?.tabId === tabId;
+
+    if (request.action === "captchaState") {
+        if (!ownsDownload || currentDownload.status !== "active") return;
+        currentDownload.captchaPage = request.pageNumber;
+        chrome.action.setBadgeText({
+            tabId,
+            text: request.pageNumber === null ? `${currentDownload.lastProgress}%` : "CAP"
+        }).catch(() => {});
+        return saveDownloadState();
+    }
+
     if (request.action === "updateProgress") {
-        if (request.percentage < 100) {
-            chrome.action.setBadgeText({
-                text: request.percentage + "%",
-                tabId: sender.tab.id
-            });
-        } else {
-            chrome.action.setBadgeText({
-                text: "",
-                tabId: sender.tab.id
-            });
-        }
-
-        if (currentDownload) {
-            if (!currentDownload.tabId && sender.tab?.id) {
-                currentDownload.tabId = sender.tab.id;
-            }
-            currentDownload.lastProgress = request.percentage;
-        }
-
-        return;
+        if (!ownsDownload || request.percentage === currentDownload.lastProgress) return;
+        currentDownload.lastProgress = request.percentage;
+        if (currentDownload.captchaPage != null) return saveDownloadState();
+        return chrome.action.setBadgeText({
+            tabId,
+            text: request.percentage < 100 ? `${request.percentage}%` : ""
+        });
     }
 
     if (request.action === "attemptStartDownload") {
         if (currentDownload && (currentDownload.status === "pending" || currentDownload.status === "active")) {
-            sendResponse?.({ success: false, reason: "download_in_progress" });
-            return;
+            return { success: false, reason: "download_in_progress" };
         }
 
         currentDownload = {
@@ -87,40 +99,30 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
                 resetDownloadState();
             }
         }, DOWNLOAD_PENDING_TIMEOUT);
-        sendResponse?.({ success: true });
-        return;
+        return { success: true };
     }
 
     if (request.action === "getCurrentDownloadState") {
-        (async () => {
-            if (!currentDownload) {
-                sendResponse?.({ isDownloading: false });
-                return;
-            }
-
-            let badgeText = "";
-            if (typeof currentDownload.tabId === "number") {
-                try {
-                    badgeText = await chrome.action.getBadgeText({ tabId: currentDownload.tabId });
-                } catch (err) {
-                    console.log("[Badge] Ошибка чтения:", err);
-                }
-            }
-
-            sendResponse?.({
-                isDownloading: true,
-                startPage: currentDownload.startPage,
-                endPage: currentDownload.endPage,
-                format: currentDownload.format,
-                tabId: currentDownload.tabId,
-                badgeText,
-                lastProgress: currentDownload.lastProgress ?? 0
-            });
-        })();
-        return true;
+        const download = currentDownload;
+        if (!download) return { isDownloading: false };
+        const badgeText = typeof download.tabId === "number"
+            ? await chrome.action.getBadgeText({ tabId: download.tabId }).catch(() => "")
+            : "";
+        if (download !== currentDownload) return { isDownloading: false };
+        return {
+            isDownloading: true,
+            startPage: download.startPage,
+            endPage: download.endPage,
+            format: download.format,
+            tabId: download.tabId,
+            badgeText,
+            lastProgress: download.lastProgress,
+            captchaPage: download.captchaPage ?? null
+        };
     }
 
     if (request.action === "startDownload") {
+        if (typeof tabId !== "number" || (currentDownload && !ownsDownload)) return;
         if (!currentDownload) {
             currentDownload = {};
         }
@@ -128,9 +130,7 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
         currentDownload.startPage = request.startPage ?? currentDownload.startPage;
         currentDownload.endPage = request.endPage ?? currentDownload.endPage;
         currentDownload.format = request.format ?? currentDownload.format;
-        if (sender.tab?.id) {
-            currentDownload.tabId = sender.tab.id;
-        }
+        currentDownload.tabId = tabId;
         currentDownload.status = "active";
         currentDownload.lastProgress = currentDownload.lastProgress ?? 0;
 
@@ -140,21 +140,29 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
         }
 
         requestWakeLock();
-        return;
+        return saveDownloadState();
     }
 
-    if (request.action === "stopDownload") {
+    if (request.action === "stopDownload" && ownsDownload) {
         releaseWakeLock();
-        resetDownloadState(sender.tab?.id);
-        return;
+        return resetDownloadState(tabId);
     }
+}
+
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    handleDownloadMessage(request, sender).then(sendResponse, error => {
+        console.error("[ZnaniumDownloader] Ошибка состояния загрузки", error);
+        sendResponse();
+    });
+    return true;
 });
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.action.disable();
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'loading') await downloadStateReady;
   if (changeInfo.status === 'loading' && currentDownload && currentDownload.tabId === tabId) {
     releaseWakeLock();
     resetDownloadState(tabId);
@@ -177,7 +185,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await downloadStateReady;
   if (currentDownload && currentDownload.tabId === tabId) {
     releaseWakeLock();
     resetDownloadState(tabId);

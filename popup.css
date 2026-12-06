@@ -248,6 +248,25 @@ h2 {
   text-align: center;
 }
 
+#captcha-notice, #download-error {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff3cd;
+  color: #5c4400;
+  border: 1px solid #ffe08a;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.dark-theme #captcha-notice, .dark-theme #download-error {
+  background: #2b2410;
+  color: #ffd866;
+  border-color: #4a3d12;
+}
+
 .theme-toggle {
   position: absolute;
   top: 10px;

@@ -7,6 +7,8 @@ const startPageInput = document.getElementById('start-page');
 const endPageInput = document.getElementById('end-page');
 const progressContainer = document.getElementById('progress-container');
 const progressText = document.getElementById('progress-text');
+const captchaNotice = document.getElementById('captcha-notice');
+const downloadError = document.getElementById('download-error');
 const formatRadios = Array.from(document.querySelectorAll('input[name="format-selector"]'));
 const formatSelectorContainer = document.getElementById('format-selector-container');
 let isFormatLocked = false;
@@ -44,6 +46,13 @@ function preventFormatInteractionWhenLocked(event) {
     });
 });
 
+function showCaptchaNotice(pageNumber) {
+    captchaNotice.hidden = pageNumber == null;
+    if (pageNumber != null) {
+        captchaNotice.textContent = `Введите код в читалке. Загрузка продолжится со страницы ${pageNumber}.`;
+    }
+}
+
 function applyOngoingDownloadState(state) {
     if (!state?.isDownloading) return;
 
@@ -71,10 +80,12 @@ function applyOngoingDownloadState(state) {
 
     const progressValue = parseProgressFromBadge(state.badgeText, state.lastProgress ?? 0);
     setProgress(progressValue);
+    showCaptchaNotice(state.captchaPage);
 }
 
 function resetOngoingDownloadState() {
     ongoingDownloadState = null;
+    showCaptchaNotice(null);
     progressContainer.style.display = 'none';
     startPageInput.disabled = false;
     endPageInput.disabled = false;
@@ -150,6 +161,7 @@ document.getElementById('start-download').addEventListener('click', async functi
                 return;
             }
 
+            downloadError.hidden = true;
             resetProgress();
             chrome.scripting.executeScript({
                 target: { tabId: targetTabId },
@@ -178,6 +190,16 @@ function startDownloadFromContent(startPage, endPage, format) {
 }
 
 chrome.runtime.onMessage.addListener(function(request) {
+    if (request.action === 'captchaState') {
+        showCaptchaNotice(request.pageNumber);
+        return;
+    }
+    if (request.action === 'stopDownload' && request.error) {
+        resetOngoingDownloadState();
+        downloadError.textContent = request.error;
+        downloadError.hidden = false;
+        return;
+    }
     if (request.action === 'updateProgress') {
         const progress = request.percentage;
         setProgress(progress);
