@@ -72,13 +72,20 @@ function parseTableOfContents(container) {
     return parseItems(container);
 }
 
+class ReaderAccessError extends Error {}
+
 async function requestPage(pageNumber, bookId, format) {
     return new Promise((resolve, reject) => {
         function messageHandler(event) {
-            if (event.source !== window) return;
-            if (event.data.action === "pageResponse") {
+            if (event.source !== window || !event.data) return;
+            if (event.data.action === "pageCaptchaState" && event.data.pageNumber === pageNumber) {
+                chrome.runtime.sendMessage({ action: "captchaState", pageNumber: event.data.waiting ? pageNumber : null });
+            } else if (event.data.action === "pageResponse") {
                 window.removeEventListener("message", messageHandler);
                 resolve(event.data.page);
+            } else if (event.data.action === "pageAccessDenied" && event.data.pageNumber === pageNumber) {
+                window.removeEventListener("message", messageHandler);
+                reject(new ReaderAccessError(event.data.message));
             } else if (event.data.action === "pageError") {
                 window.removeEventListener("message", messageHandler);
                 reject(new Error(event.data.error));
@@ -116,6 +123,7 @@ async function fetchPage(bookId, pageNumber, format) {
                 return bookpageElement.textContent.trim();
             }
         } catch (error) {
+            if (error instanceof ReaderAccessError) throw error;
             console.log(`Ошибка при загрузке страницы ${pageNumber}, попытка ${attempts + 1}/${maxAttempts}:`, error);
             attempts++;
             if (attempts >= maxAttempts) {
@@ -263,22 +271,26 @@ async function downloadPDF(startPage, endPage, bookTitle, bookId, totalPages, wo
 async function startDownload(startPage, endPage, format) {
     const bookTitle = document.querySelector('p.book__name a')?.textContent.trim() || "Книга";
     const bookId = getBookIdFromURL();
-    if (!bookId) {
-        alert('Номер книги не найден в ссылке.');
-        setError('Номер книги не найден в ссылке.');
-        return;
-    }
-    const totalPages = endPage - startPage + 1;
-    const worker = await createWorker();
-    if (format === "epub") {
-        await downloadEPUB(startPage, endPage, bookTitle, bookId, totalPages, worker, 0);
-    } else {
-        if (!document.querySelector('#render-ver')) {
-            alert('Не найден ключ расшифровки.');
-            setError('Не найден ключ расшифровки.');
-            return;
+    let worker;
+    try {
+        if (!bookId) throw new Error('Номер книги не найден в ссылке.');
+        if (format !== "epub" && !document.querySelector('#render-ver')) {
+            throw new Error('Не найден ключ расшифровки.');
         }
-        await downloadPDF(startPage, endPage, bookTitle, bookId, totalPages, worker, 0);
+
+        const totalPages = endPage - startPage + 1;
+        worker = await createWorker();
+        if (format === "epub") {
+            await downloadEPUB(startPage, endPage, bookTitle, bookId, totalPages, worker, 0);
+        } else {
+            await downloadPDF(startPage, endPage, bookTitle, bookId, totalPages, worker, 0);
+        }
+    } catch (error) {
+        if (worker) {
+            worker.onmessage = null;
+            worker.terminate();
+        }
+        chrome.runtime.sendMessage({ action: "stopDownload", error: error.message });
     }
 }
 
