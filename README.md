@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **Сбои в читалке Знаниума**
+>
+> Разрабы Знаниума сами себе последними обновлениями сломали функцию "Чтение в офлайн", а также саму читалку, которая теперь вешает капчу на каждую страницу после какого-то количества страниц (на тестах это 30-85 первых страниц, даже если листать руками, без расширения), пока с этим ничего не сделать, остается только ждать каких-то изменений от самого Знаниума и скачивать только нужный сейчас небольшой диапазон страниц
+
 <p align="center">
   <img src="https://img.shields.io/github/stars/SteeaaN/ZnaniumDownloader?label=%D0%97%D0%B2%D0%B5%D0%B7%D0%B4%D1%8B"> <img src="https://img.shields.io/github/last-commit/SteeaaN/ZnaniumDownloader?label=%D0%9F%D0%BE%D1%81%D0%BB%D0%B5%D0%B4%D0%BD%D0%B8%D0%B9%20%D0%BA%D0%BE%D0%BC%D0%BC%D0%B8%D1%82&color=blue"> <img src="https://img.shields.io/github/repo-size/SteeaaN/ZnaniumDownloader?label=%D0%92%D0%B5%D1%81&color=orange"> <img src="https://img.shields.io/github/license/SteeaaN/ZnaniumDownloader?label=%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&color=blue">
   <br><br>
